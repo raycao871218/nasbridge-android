@@ -78,11 +78,13 @@ public final class ConnectionMonitor {
             return;
         }
         if (route.checking) {
-            usableRoute = null;
+            // Keep serving the last usable route while re-probing; screens reload only if the address changes.
             publish(new State("正在选择访问地址…", "正在按填写顺序检测内网地址，全部不可达后才使用公网。", route, true, false, false));
             return;
         }
-        usableRoute = route;
+        HostRouter.Selection previous = usableRoute;
+        // Screens compare routes by identity; reuse the old object when the re-probe lands on the same address.
+        usableRoute = sameAddress(previous, route) ? previous : route;
         if (!diagnostic) {
             publish(new State("地址已选择", "访问地址已自动选择，可直接使用功能；需要时可手动诊断连接。", route, false, false, false));
             return;
@@ -100,6 +102,11 @@ public final class ConnectionMonitor {
                     route, false, result.success, result.reachable));
             });
         });
+    }
+
+    static boolean sameAddress(HostRouter.Selection previous, HostRouter.Selection next) {
+        return previous != null && next != null && previous.local == next.local
+            && previous.baseUrl.equals(next.baseUrl);
     }
 
     private void cancelProbe() {
