@@ -3,7 +3,9 @@ package com.nas.dashboard;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.os.Bundle;
+import android.os.SystemClock;
 import com.nas.dashboard.network.HostConfig;
+import com.nas.dashboard.network.HostRouter;
 import com.nas.dashboard.network.HostSettings;
 import com.nas.dashboard.network.ConnectionMonitor;
 import java.net.ServerSocket;
@@ -62,6 +64,17 @@ public final class RoutingPriorityInstrumentation extends Instrumentation {
                 check(monitor.routeForRequests().local, "Reachable local must win without matching Wi-Fi");
                 check(localRequests.get() > 0, "Local HTTP service must actually be probed");
                 check(publicRequests.get() == 0, "Public must not be contacted before local failure");
+                HostRouter.Selection settled = monitor.routeForRequests();
+                int probesBefore = localRequests.get();
+                runOnMainSync(() -> {
+                    monitor.refreshRouting();
+                    check(monitor.routeForRequests() == settled, "Re-probing must keep serving the last usable route");
+                });
+                long reprobeDeadline = SystemClock.uptimeMillis() + 15000;
+                while ((monitor.current().checking || localRequests.get() == probesBefore)
+                        && SystemClock.uptimeMillis() < reprobeDeadline) SystemClock.sleep(50);
+                check(localRequests.get() > probesBefore, "Refresh must actually re-probe");
+                check(monitor.routeForRequests() == settled, "Same address after re-probe must keep the same route object");
                 HostConfig failed = new HostConfig("never-matches-current-wifi", "http://127.0.0.1:1/\nhttp://127.0.0.1:2/", base + "public/");
                 runOnMainSync(() -> {
                     new HostSettings(getTargetContext()).save(failed);
